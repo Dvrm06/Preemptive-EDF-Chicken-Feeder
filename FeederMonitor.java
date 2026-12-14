@@ -13,7 +13,8 @@ public class FeederMonitor {
 
     // Mutlak deadline değeri en küçük (en acil) olan tavuk kuyruğun en önünde yer alır
     private final PriorityQueue<Chicken> waitingQueue = new PriorityQueue<>(
-            Comparator.comparingLong(Chicken::getAbsoluteDeadline)
+            Comparator.comparingInt(Chicken::getRemainingStarvationSec)
+                      .thenComparingLong(Chicken::getAbsoluteDeadline)
     );
 
     // Şu anda yemlikte yemek yiyen tavuklar (maksimum 3)
@@ -45,20 +46,25 @@ public class FeederMonitor {
             waitingQueue.add(chicken);
 
             // Yemlik doluysa ve yeni gelen tavuk içerideki en rahat tavuktan daha acilse -> PREEMPT!
+            // Yemlik doluysa önce güvenlik tamponuna göre, yoksa güncellenen deadline'a göre kesinti dene
             if (eatingChickens.size() == MAX_CAPACITY) {
-                Chicken victim = findMostRelaxedEatingChicken();
-                if (victim != null && chicken.getAbsoluteDeadline() < victim.getAbsoluteDeadline()) {
-                    victim.triggerPreempt();
+                if (!preemptForUrgentChicken(chicken)) {
+                    Chicken victim = findMostRelaxedEatingChicken();
+                    if (victim != null && chicken.getAbsoluteDeadline() < victim.getAbsoluteDeadline()) {
+                        victim.triggerPreempt();
+                    }
                 }
             }
 
             // Kuyruğun başında olana ve yemlikte boş yer açılana kadar bekle
+           // Kuyruktaki en acil tavuk (en az kalan ömür) olana ve yemlikte boş yer açılana kadar bekle
+            // Kuyruğun o anki en acil tavuğu olana ve yemlikte boş yer açılana kadar bekle
             while (simulationRunning && !chicken.isDead()) {
-                boolean isHead = (waitingQueue.peek() == chicken);
+                boolean isHead = (getMostUrgentWaitingChicken() == chicken);
                 boolean hasSpace = (eatingChickens.size() < MAX_CAPACITY);
 
                 if (isHead && hasSpace) {
-                    waitingQueue.poll();
+                    waitingQueue.remove(chicken);
                     eatingChickens.add(chicken);
                     chicken.setState(ChickenState.EATING);
                     return true;
@@ -109,10 +115,77 @@ public class FeederMonitor {
     }
 
     // İçerideki tavuklar arasında deadline'ı en uzak (en büyük) olanı bulur
+    // Kuyrukta bekleyen tavuk için her saniye yemliktekilerin tamponunu kontrol eder
+    // Kuyrukta bekleyen tavuk için her saniye yemliktekilerin tamponunu kontrol eder
+    // Birden fazla acil tavuk (<= 2 sn) bekliyorsa, her biri için içeriden uygun tavuk çıkarır
+    public void checkUrgentPreemption(Chicken urgentChicken) {
+        lock.lock();
+        try {
+            if (!simulationRunning || urgentChicken.isDead() || !waitingQueue.contains(urgentChicken)) {
+                return;
+            }
+            int activeEaters = 0;
+            for (Chicken c : eatingChickens) {
+                if (!c.isPreempted()) {
+                    activeEaters++;
+                }
+            }
+            int urgentWaiters = 0;
+            for (Chicken c : waitingQueue) {
+                if (!c.isDead() && c.getRemainingStarvationSec() <= 2) {
+                    urgentWaiters++;
+                }
+            }
+            if (activeEaters > 0 && (activeEaters + urgentWaiters > MAX_CAPACITY || activeEaters == MAX_CAPACITY)) {
+                preemptForUrgentChicken(urgentChicken);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Kuyrukta bekleyenler arasından O AN kalan ömrü en az olan tavuğu dinamik olarak seçer
+    private Chicken getMostUrgentWaitingChicken() {
+        Chicken best = null;
+        for (Chicken c : waitingQueue) {
+            if (c.isDead()) continue;
+            if (best == null
+                    || c.getRemainingStarvationSec() < best.getRemainingStarvationSec()
+                    || (c.getRemainingStarvationSec() == best.getRemainingStarvationSec()
+                        && c.getAbsoluteDeadline() < best.getAbsoluteDeadline())) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    // Dışarıdakinin kalan ömrü, içeridekinin kovulma sonrası tamponundan küçükse en rahat olanı çıkarır
+    private boolean preemptForUrgentChicken(Chicken urgentChicken) {
+        Chicken bestVictim = null;
+        int maxSafetyBuffer = urgentChicken.getRemainingStarvationSec();
+
+        for (Chicken c : eatingChickens) {
+            if (!c.isPreempted()) {
+                int victimBuffer = c.getPostEvictionBuffer();
+                if (victimBuffer > maxSafetyBuffer) {
+                    maxSafetyBuffer = victimBuffer;
+                    bestVictim = c;
+                }
+            }
+        }
+
+        if (bestVictim != null) {
+            bestVictim.triggerPreempt();
+            return true;
+        }
+        return false;
+    }
+
+    // İçerideki en az 1 sn yemiş tavuklar arasında deadline'ı en uzak olanı bulur
     private Chicken findMostRelaxedEatingChicken() {
         Chicken mostRelaxed = null;
         for (Chicken c : eatingChickens) {
-            if (!c.isPreempted()) {
+            if (!c.isPreempted() && c.getEatElapsed() >= 1) {
                 if (mostRelaxed == null || c.getAbsoluteDeadline() > mostRelaxed.getAbsoluteDeadline()) {
                     mostRelaxed = c;
                 }

@@ -69,7 +69,7 @@ public class Chicken extends Thread {
     // 2. AŞAMA: ACIKTI (HUNGRY) VE YEME (EATING) EVRESİ
     private void runHungryAndEatingPhase() {
         // Arka planda açlık sayacını işleten yardımcı izleyici (tavuk kuyrukta beklerken ölüm kontrolü)
-        Thread hungerWatchdog = new Thread(() -> {
+       Thread hungerWatchdog = new Thread(() -> {
             while (running && state == ChickenState.HUNGRY) {
                 try {
                     Thread.sleep(1000);
@@ -84,6 +84,8 @@ public class Chicken extends Thread {
                     monitor.notifyChickenDied(this);
                     this.interrupt(); // Bekleyen tavuk thread'ini uyandır
                     break;
+                } else {
+                    monitor.checkUrgentPreemption(this);
                 }
             }
         });
@@ -99,9 +101,13 @@ public class Chicken extends Thread {
         }
 
         // Yemliğe girdi -> YEME (EATING) EVRESİ
+        // Yemliğe girdi -> YEME (EATING) EVRESİ
+        // Yemliğe girdi -> YEME (EATING) EVRESİ
         preempted = false;
         eatElapsed = 0;
+        hungerElapsed = 0;
 
+        boolean wasPreempted = false;
         try {
             while (running && eatElapsed < fullEatTimeC && !preempted) {
                 sleepOneSecond();
@@ -110,30 +116,30 @@ public class Chicken extends Thread {
                     eatElapsed++;
                 }
             }
+            wasPreempted = preempted;
         } finally {
+            // Yemlikten çıkmadan ÖNCE durumu EATING'den çıkar (4 tavuğun aynı anda yeşil görünmesini engeller)
+            if (running && state != ChickenState.DEAD) {
+                if (wasPreempted) {
+                    int proportionalT = (int) Math.round(fullSatietyTimeT * ((double) eatElapsed / fullEatTimeC));
+                    preempted = false;
+                    if (proportionalT > 0) {
+                        currentFullTotal = proportionalT;
+                        state = ChickenState.FULL;
+                    } else {
+                        state = ChickenState.HUNGRY;
+                    }
+                } else if (eatElapsed >= fullEatTimeC) {
+                    currentFullTotal = fullSatietyTimeT;
+                    state = ChickenState.FULL;
+                } else {
+                    state = ChickenState.HUNGRY;
+                }
+            }
             monitor.releaseFeeder(this);
         }
-
-        if (!running || state == ChickenState.DEAD) return;
-
-        if (preempted) {
-            // KOVULMA (PREEMPT) DURUMU: Orantılı tokluk hesapla
-            int proportionalT = (int) Math.round(fullSatietyTimeT * ((double) eatElapsed / fullEatTimeC));
-            preempted = false;
-
-            if (proportionalT > 0) {
-                currentFullTotal = proportionalT;
-                state = ChickenState.FULL;
-            } else {
-                // Hiç yiyemeden kovulduysa doğrudan HUNGRY kalıp kalan deadline ile tekrar sıraya girer
-                state = ChickenState.HUNGRY;
-            }
-        } else {
-            // Tam doydu!
-            currentFullTotal = fullSatietyTimeT;
-            state = ChickenState.FULL;
-        }
     }
+
 
     private void sleepOneSecond() {
         try {
@@ -146,6 +152,18 @@ public class Chicken extends Thread {
     public void triggerPreempt() {
         this.preempted = true;
         this.interrupt();
+    }
+
+   public int getPostEvictionBuffer() {
+        if (eatElapsed < 1) {
+            return -1; // En az 1 saniye yemeden kovulmasın (0/15 takılmasını önler)
+        }
+        int proportionalT = (int) Math.round(fullSatietyTimeT * ((double) eatElapsed / fullEatTimeC));
+        return proportionalT + starvationLimitS;
+    }
+
+    public int getRemainingStarvationSec() {
+        return Math.max(0, starvationLimitS - hungerElapsed);
     }
 
     public void stopChicken() {

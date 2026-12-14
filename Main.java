@@ -28,7 +28,7 @@ public class Main extends JFrame {
         topBar.setBackground(new Color(30, 41, 59));
 
         JLabel titleLabel = new JLabel(useModifiedScenario
-                ? "Senaryo 2: Modifiye Zorlu Set (T0: S=10, T2: S=11, T8: S=12)"
+                ? "Senaryo 2: Modifiye Zorlu Set (demo) (T0: S=6, T2: S=7, T8: S=5)"
                 : "Senaryo 1: Varsayılan Zorlu Veri Seti (Yemlik Kapasitesi: 3 Tavuk)");
         titleLabel.setForeground(Color.WHITE);
         titleLabel.setFont(new Font("SansSerif", Font.BOLD, 15));
@@ -60,21 +60,21 @@ public class Main extends JFrame {
 
     // Yönergedeki Test Veri Setleri (C, T, S)
     private int[][] getScenarioParameters(boolean modified) {
-        int s0 = modified ? 10 : 25;
-        int s2 = modified ? 11 : 22;
-        int s8 = modified ? 12 : 24;
+        int s0 = modified ? 6 : 25;
+        int s2 = modified ? 7 : 22;
+        int s8 = modified ? 5 : 24;
 
         return new int[][]{
-                {15, 20, s0}, // Tavuk 0
-                {4,  15, 6},  // Tavuk 1
-                {12, 25, s2}, // Tavuk 2
-                {5,  12, 7},  // Tavuk 3
-                {15, 30, 28}, // Tavuk 4
-                {6,  18, 8},  // Tavuk 5
-                {10, 22, 15}, // Tavuk 6
-                {3,  10, 4},  // Tavuk 7
-                {14, 28, s8}, // Tavuk 8
-                {7,  19, 10}  // Tavuk 9
+                {14, 5, s0}, // Tavuk 0
+                {6,  5, 4},  // Tavuk 1
+                {12, 6, s2}, // Tavuk 2
+                {5,  5, 3},  // Tavuk 3
+                {15, 4, 6}, // Tavuk 4
+                {7,  6, 4},  // Tavuk 5
+                {10, 4, 3}, // Tavuk 6
+                {4,  4, 3},  // Tavuk 7
+                {12, 5, s8}, // Tavuk 8
+                {7,  5, 4}  // Tavuk 9
         };
     }
 
@@ -258,7 +258,7 @@ public class Main extends JFrame {
         SwingUtilities.invokeLater(() -> {
             Object[] options = {
                     "1. Varsayılan Zorlu Set (S0=25, S2=22, S8=24)",
-                    "2. Modifiye Set (S0=10, S2=11, S8=12)"
+                    "2. Modifiye Set(demo) (S0=6, S2=7, S8=5)"
             };
             int choice = JOptionPane.showOptionDialog(
                     null,
